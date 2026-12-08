@@ -119,16 +119,46 @@ class MT5Broker:
     def positions(self, symbol: str, magic: int) -> list:
         return [p for p in (mt5.positions_get(symbol=symbol) or []) if p.magic == magic]
 
+    @staticmethod
+    def _filling(info):
+        if info.filling_mode & 1:
+            return mt5.ORDER_FILLING_FOK
+        if info.filling_mode & 2:
+            return mt5.ORDER_FILLING_IOC
+        return mt5.ORDER_FILLING_RETURN
+
+    def _send(self, request):
+        result = mt5.order_send(request)
+        if result is None:
+            raise BrokerError(f"order_send failed: {mt5.last_error()}")
+        if result.retcode != mt5.TRADE_RETCODE_DONE:
+            raise BrokerError(f"Order rejected, code {result.retcode}: {result.comment}")
+        return result
+
+    def close_position(self, position, max_slippage_points: int = 50, comment: str = "gold-smc close"):
+        """Close an open position at market."""
+        info = self.symbol_info(position.symbol)
+        tick = self.tick(position.symbol)
+        is_buy = position.type == mt5.POSITION_TYPE_BUY
+        return self._send({
+            "action": mt5.TRADE_ACTION_DEAL,
+            "symbol": position.symbol,
+            "position": position.ticket,
+            "volume": float(position.volume),
+            "type": mt5.ORDER_TYPE_SELL if is_buy else mt5.ORDER_TYPE_BUY,
+            "price": tick.bid if is_buy else tick.ask,
+            "deviation": int(max_slippage_points),
+            "magic": int(position.magic),
+            "comment": comment[:31],
+            "type_time": mt5.ORDER_TIME_GTC,
+            "type_filling": self._filling(info),
+        })
+
     def market_order(self, symbol: str, direction: int, lots: float, sl: float, tp: float,
                      magic: int, max_slippage_points: int, comment: str = "gold-smc"):
         info = self.symbol_info(symbol)
         tick = self.tick(symbol)
-        if info.filling_mode & 1:
-            filling = mt5.ORDER_FILLING_FOK
-        elif info.filling_mode & 2:
-            filling = mt5.ORDER_FILLING_IOC
-        else:
-            filling = mt5.ORDER_FILLING_RETURN
+        filling = self._filling(info)
         request = {
             "action": mt5.TRADE_ACTION_DEAL,
             "symbol": symbol,
@@ -143,9 +173,4 @@ class MT5Broker:
             "type_time": mt5.ORDER_TIME_GTC,
             "type_filling": filling,
         }
-        result = mt5.order_send(request)
-        if result is None:
-            raise BrokerError(f"order_send failed: {mt5.last_error()}")
-        if result.retcode != mt5.TRADE_RETCODE_DONE:
-            raise BrokerError(f"Order rejected, code {result.retcode}: {result.comment}")
-        return result
+        return self._send(request)
