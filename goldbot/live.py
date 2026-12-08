@@ -138,7 +138,8 @@ def step(broker, cfg: dict, state: dict, last_bar_time, persist: bool = True):
     if risk_dist < min_dist or reward_dist < min_dist:
         return skip("SL/TP too close for the broker's minimum stop distance", bars)
 
-    lots = lot_size(acct.balance, rk["risk_percent"], risk_dist, broker.money_per_point_per_lot(symbol),
+    base = acct.equity if rk.get("risk_base", "balance") == "equity" else acct.balance
+    lots = lot_size(base, rk["risk_percent"], risk_dist, broker.money_per_point_per_lot(symbol),
                     info.volume_step, info.volume_min, min(info.volume_max, rk["max_lots"]))
     if lots <= 0:
         return skip("account too small for the minimum lot at this risk", bars)

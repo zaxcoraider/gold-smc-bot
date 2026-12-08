@@ -59,6 +59,22 @@ class StrategyTests(unittest.TestCase):
         self.assertEqual((s.entry, s.sl, s.tp), (-106.5, -94, -140))
         self.assertEqual((s.fvg_low, s.fvg_high), (-104.5, -99))
 
+    def test_choch_then_bos_immediate_entry(self):
+        """Sweep at 11, CHoCH at 13 (breaks lower high 104), swing high 109.5 forms at 14,
+        BOS at 17 (closes 111 > 109.5) -> enter right away at 17. FVG 99-104.5 from the move."""
+        cfg = StrategyConfig(**{**CFG.__dict__, "structure": "choch_then_bos", "entry": "immediate"})
+        sigs = [s for s in find_signals(make_bars(BULLISH_SETUP), cfg) if s.direction == 1]
+        self.assertEqual(len(sigs), 1)
+        s = sigs[0]
+        self.assertEqual((s.index, s.structure), (17, "CHoCH+BOS"))
+        self.assertEqual((s.fvg_low, s.fvg_high), (99, 104.5))
+        self.assertEqual((s.entry, s.sl, s.tp), (111, 94, 140))
+
+    def test_choch_then_bos_needs_the_second_break(self):
+        rows = list(BULLISH_SETUP[:17]) + [(106.5, 109, 106, 108.5), (108.5, 109.4, 107, 109)]  # never > 109.5
+        cfg = StrategyConfig(**{**CFG.__dict__, "structure": "choch_then_bos", "entry": "immediate"})
+        self.assertEqual([s for s in find_signals(make_bars(rows), cfg) if s.direction == 1], [])
+
     def test_no_signal_if_sweep_fails(self):
         rows = list(BULLISH_SETUP)
         rows[12] = (98.5, 99, 93, 93.5)  # closes back below the swept level -> setup cancelled

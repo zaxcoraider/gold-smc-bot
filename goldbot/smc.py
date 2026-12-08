@@ -10,13 +10,16 @@ The steps for a BUY (a SELL is the exact mirror image):
                   candles (0 = the same candle) price CLOSES back above it.
 3. CHoCH / BOS  - within `bos_timeout` candles, a candle CLOSES above the last swing high of the
                   loaded chart. If that swing high was a lower high (downtrend) it's a CHoCH,
-                  otherwise a BOS. If price first closes back below the swept level
+                  otherwise a BOS. With structure = "choch_then_bos" BOTH are required: the first
+                  break must be a CHoCH, then within `bos_timeout` more candles price must close
+                  above the newest swing high formed after it (the BOS). If price first closes back below the swept level
                   (cancel_on = "level") or below the sweep wick (cancel_on = "wick"), it's cancelled.
 4. FVG          - in the move from the sweep to the break, find the latest bullish gap:
                   high of candle[i-2] < low of candle[i]. Gap must be >= `min_fvg_atr` x ATR.
-5. Entry        - within `entry_timeout` candles, price dips into the FVG and that candle
-                  closes bullish (close > open) without closing below the FVG.
-                  Trade is entered at the next candle's open.
+5. Entry        - entry = "retest": within `entry_timeout` candles, price dips into the FVG and
+                  that candle closes bullish without closing below the FVG.
+                  entry = "immediate": straight away, on the close of the breaking candle.
+                  Either way the trade is entered at the next candle's open.
 6. SL / TP      - SL just below the sweep low (+ `sl_buffer_atr` x ATR), or with
                   sl_at = "fvg", just below the bottom of the FVG (tighter stop).
                   TP at the previous liquidity: the nearest untouched liquidity high above entry
@@ -47,6 +50,8 @@ class StrategyConfig:
     htf_minutes: int = 0           # 0 = one chart. 60 = liquidity from H1, 240 = from H4
     htf_swing_length: int = 3
     reclaim_bars: int = 0          # candles allowed to close back after the sweep wick (0 = same candle)
+    structure: str = "either"      # "either" = one break (CHoCH or BOS), "choch_then_bos" = a CHoCH, then a BOS
+    entry: str = "retest"          # "retest" = wait for price to dip into the FVG, "immediate" = enter on the break
     cancel_on: str = "level"       # before the CHoCH/BOS, cancel if a candle closes below:
                                    #   "level" = the swept liquidity level, "wick" = the sweep wick low
 
@@ -171,30 +176,48 @@ def _bullish_signals(bars: list[Bar], cfg: StrategyConfig) -> list[Signal]:
         reclaimed = [p for p in pending if bar.close > p["level"]]
         pending = [p for p in pending if bar.close <= p["level"] and p["expires"] > t]
 
-        # 5 + 6. Waiting for price to return into the FVG.
+        def try_signal(setup):
+            """Signal on this candle's close if SL/TP/session/RR rules allow it."""
+            sl_base = setup["sweep_extreme"] if cfg.sl_at == "sweep" else setup["fvg_low"]
+            sl = sl_base - cfg.sl_buffer_atr * atr[t]
+            targets = [s.price for s in liq_highs
+                       if s.price > bar.close and now - s.index <= cfg.liquidity_lookback]
+            if targets and _in_session(bar, cfg) and bar.close > sl:
+                sig = Signal(t, bar.time, 1, bar.close, sl, min(targets), setup["swept_level"],
+                             setup["sweep_extreme"], setup["structure"], setup["fvg_low"], setup["fvg_high"])
+                if sig.rr >= cfg.min_rr:
+                    signals.append(sig)
+
+        # 5 + 6. Waiting for price to return into the FVG (entry = "retest").
         if setup and setup["stage"] == "entry":
             if t > setup["deadline"] or bar.low <= setup["sweep_extreme"] or bar.close < setup["fvg_low"]:
                 setup = None
             elif bar.low <= setup["fvg_high"] and bar.close > bar.open:
-                sl_base = setup["sweep_extreme"] if cfg.sl_at == "sweep" else setup["fvg_low"]
-                sl = sl_base - cfg.sl_buffer_atr * atr[t]
-                targets = [s.price for s in liq_highs
-                           if s.price > bar.close and now - s.index <= cfg.liquidity_lookback]
-                if targets and _in_session(bar, cfg) and bar.close > sl:
-                    sig = Signal(t, bar.time, 1, bar.close, sl, min(targets), setup["swept_level"],
-                                 setup["sweep_extreme"], setup["structure"], setup["fvg_low"], setup["fvg_high"])
-                    if sig.rr >= cfg.min_rr:
-                        signals.append(sig)
+                try_signal(setup)
                 setup = None
 
-        # 3 + 4. Waiting for the structure break after a sweep.
-        elif setup and setup["stage"] == "bos":
+        # 3 + 4. Waiting for the structure break(s) after a sweep.
+        elif setup and setup["stage"] in ("bos", "bos2"):
             line = setup["swept_level"] if cfg.cancel_on == "level" else setup["sweep_extreme"]
+            if setup["stage"] == "bos2":
+                # After the CHoCH: the BOS level is the newest swing high formed since the CHoCH.
+                newer = [s for s in own_highs if s.index >= setup["choch_index"]]
+                setup["bos_level"] = newer[-1].price if newer else None
             if bar.close < line or t > setup["deadline"]:
                 setup = None
+            elif setup["bos_level"] is None:
+                setup["sweep_extreme"] = min(setup["sweep_extreme"], bar.low)
+            elif setup["stage"] == "bos" and cfg.structure == "choch_then_bos" and bar.close > setup["bos_level"]:
+                setup["sweep_extreme"] = min(setup["sweep_extreme"], bar.low)
+                if setup["structure"] == "CHoCH":       # first break must be a reversal (CHoCH) ...
+                    setup.update(stage="bos2", choch_index=t, bos_level=None, deadline=t + cfg.bos_timeout)
+                else:
+                    setup = None
             else:
                 setup["sweep_extreme"] = min(setup["sweep_extreme"], bar.low)
-                if bar.close > setup["bos_level"]:
+                if bar.close > setup["bos_level"]:      # ... then (or only) the BOS
+                    if setup["stage"] == "bos2":
+                        setup["structure"] = "CHoCH+BOS"
                     fvg = None
                     for i in range(t, setup["sweep_index"] + 1, -1):
                         lo, hi = bars[i - 2].high, bars[i].low
@@ -204,7 +227,11 @@ def _bullish_signals(bars: list[Bar], cfg: StrategyConfig) -> list[Signal]:
                             continue  # gap already fully filled
                         fvg = (lo, hi)
                         break
-                    if fvg:
+                    if fvg and cfg.entry == "immediate":
+                        setup.update(fvg_low=fvg[0], fvg_high=fvg[1])
+                        try_signal(setup)
+                        setup = None
+                    elif fvg:
                         setup.update(stage="entry", fvg_low=fvg[0], fvg_high=fvg[1],
                                      deadline=t + cfg.entry_timeout)
                     else:

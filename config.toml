@@ -7,7 +7,8 @@ timeframe = "M15"        # M1, M5, M15, M30, H1, H4
 [risk]
 risk_percent = 10.0      # YOUR rule. Warning: 5 losses in a row = -41%. 1-2 is the usual safe range.
 max_daily_loss_percent = 20.0  # stop opening new trades for the day after losing this much
-max_trades_per_day = 3
+max_trades_per_day = 10  # your rule
+risk_base = "balance"    # lot size from "balance" or "equity" (balance + open profit/loss)
 max_spread = 0.50        # skip a trade if the gold spread is wider than this
 max_lots = 5.0           # hard cap on trade size, whatever the risk maths says
 
@@ -18,9 +19,11 @@ bos_timeout = 20         # candles allowed between the sweep and the CHoCH/BOS
 entry_timeout = 20       # candles allowed between the CHoCH/BOS and the FVG entry
 min_fvg_atr = 0.10       # ignore tiny gaps: FVG must be at least this x ATR
 sl_buffer_atr = 0.10     # SL goes this x ATR beyond the sweep wick
-min_rr = 1.5             # skip if TP (previous liquidity) is less than 1.5x the risk away
+min_rr = 1.0             # skip if TP (previous liquidity) is closer than the SL
 sl_at = "sweep"          # "sweep" = SL beyond the sweep wick (your rule), "fvg" = tighter SL beyond the FVG
 atr_period = 14
+structure = "choch_then_bos"  # your rule: sweep, then CHoCH, then BOS. "either" = one break is enough
+entry = "immediate"      # your rule: enter on the BOS candle. "retest" = wait for price to come back into the FVG
 cancel_on = "level"      # before CHoCH/BOS, cancel if price closes below: "level" (swept level) or "wick" (sweep low)
 reclaim_bars = 0         # candles allowed to close back above the swept level (0 = same candle)
 
@@ -30,8 +33,8 @@ reclaim_bars = 0         # candles allowed to close back above the swept level (
 htf_minutes = 0          # 0 = one chart. 60 = H1, 240 = H4, 1440 = D1
 htf_swing_length = 3
 structure_lookback = 300 # candles of the loaded chart to look back for the CHoCH/BOS swing high
-session_start_hour_utc = 7   # only enter between 07:00 and 20:00 UTC (London + New York)
-session_end_hour_utc = 20
+session_start_hour_utc = 0   # 0 and 24 = trade at any hour. 7 and 20 = London + New York only
+session_end_hour_utc = 24
 
 [bot]
 dry_run = true           # true = only log what it WOULD do. Set false to send orders.
