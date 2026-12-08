@@ -38,7 +38,7 @@ session_start_hour_utc = 0   # 0 and 24 = trade at any hour. 7 and 20 = London +
 session_end_hour_utc = 24
 
 [bot]
-dry_run = true           # true = only log what it WOULD do. Set false to send orders.
+dry_run = false          # false = send orders (demo only while allow_live = false). true = only log.
 allow_live = false       # false = refuse to run on a real-money account. Keep false until proven.
 magic_number = 770011    # tags this bot's trades so it never touches your manual trades
 poll_seconds = 10

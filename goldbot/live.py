@@ -49,12 +49,13 @@ def main():
     mk, rk, bot, strat = cfg["market"], cfg["risk"], cfg["bot"], cfg["strategy_obj"]
     symbol, tf, magic = mk["symbol"], mk["timeframe"], bot["magic_number"]
 
-    missing = [k for k in ("MT5_LOGIN", "MT5_PASSWORD", "MT5_SERVER") if not os.environ.get(k)]
-    if missing:
-        sys.exit(f"Missing in .env: {', '.join(missing)}  (copy .env.example to .env and fill it in)")
-
-    broker = MT5Broker(int(os.environ["MT5_LOGIN"]), os.environ["MT5_PASSWORD"], os.environ["MT5_SERVER"],
+    # With a .env login the bot logs in itself; without one it uses the MT5 window that is
+    # already open and logged in (simplest for a demo account).
+    login = os.environ.get("MT5_LOGIN")
+    broker = MT5Broker(int(login) if login else None, os.environ.get("MT5_PASSWORD"), os.environ.get("MT5_SERVER"),
                        os.environ.get("MT5_TERMINAL_PATH") or None)
+    if not login:
+        log.info("No .env login: using the MT5 window that is already open and logged in.")
     if bot.get("server_utc_offset_hours") not in (None, "auto"):
         broker.utc_offset_override = float(bot["server_utc_offset_hours"])
     broker.connect()
