@@ -78,9 +78,15 @@ def main():
     try:
         while True:
             try:
-                last_bar_time = step(broker, cfg, state, last_bar_time)
+                new_time = step(broker, cfg, state, last_bar_time)
+                if last_bar_time is None and new_time is not None:
+                    log.info("Watching. Last closed candle: %s UTC. A status line follows every hour.",
+                             new_time.strftime("%Y-%m-%d %H:%M"))
+                last_bar_time = new_time
             except BrokerError as e:
                 log.error("%s", e)
+            except Exception:  # never die silently: log the full error and keep going
+                log.exception("Unexpected error (bot keeps running, please send this to Claude)")
             time.sleep(bot["poll_seconds"])
     except KeyboardInterrupt:
         log.info("Stopped by user.")
@@ -108,7 +114,8 @@ def step(broker, cfg: dict, state: dict, last_bar_time, persist: bool = True):
     signals = [s for s in find_signals(bars, strat) if s.index == len(bars) - 1]
     if not signals:
         msg_level = logging.INFO if bars[-1].time.minute == 0 else logging.DEBUG  # heartbeat once an hour
-        log.log(msg_level, "Candle %s closed: no setup.", bars[-1].time.strftime("%Y-%m-%d %H:%M"))
+        log.log(msg_level, "Candle %s UTC closed: no setup. Balance %.2f, equity %.2f, trades today %d.",
+                bars[-1].time.strftime("%Y-%m-%d %H:%M"), acct.balance, acct.equity, state["trades_today"])
         return bars[-1].time
     s = signals[0]
     side = "BUY" if s.direction == 1 else "SELL"
