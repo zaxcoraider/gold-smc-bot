@@ -60,7 +60,7 @@ Code is changed on the Mac and pushed to the private GitHub repo. On Windows, do
 1. Rent a small Windows VPS (2 GB RAM is enough). Pick one close to your broker's servers (usually London or New York).
 2. On the VPS, install **MT5 from your broker** and log in to a **DEMO** account.
 3. In MT5: Tools → Options → Expert Advisors → tick **"Allow algorithmic trading"**.
-4. Install **Python 3.12** from python.org (tick "Add to PATH").
+4. Install **Python 3.14** (64-bit, NOT 3.15: the MetaTrader5 package supports 3.10-3.14 only) from python.org and tick "Add python.exe to PATH".
 5. Copy this folder to the VPS, then in a terminal inside it run:
    ```
    pip install -r requirements.txt
