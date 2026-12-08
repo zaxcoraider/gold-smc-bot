@@ -13,7 +13,8 @@ The steps for a BUY (a SELL is the exact mirror image):
 5. Entry        - within `entry_timeout` bars, price dips into the FVG and that candle
                   closes bullish (close > open) without closing below the FVG.
                   Trade is entered at the next candle's open.
-6. SL / TP      - SL just below the sweep low (+ `sl_buffer_atr` x ATR).
+6. SL / TP      - SL just below the sweep low (+ `sl_buffer_atr` x ATR), or with
+                  sl_at = "fvg", just below the bottom of the FVG (tighter stop).
                   TP at the previous liquidity: the nearest untouched swing high above entry.
                   Skip the trade if reward/risk < `min_rr` or there is no target.
 
@@ -33,6 +34,7 @@ class StrategyConfig:
     min_fvg_atr: float = 0.10
     sl_buffer_atr: float = 0.10
     min_rr: float = 1.5
+    sl_at: str = "sweep"          # "sweep" = beyond the sweep wick, "fvg" = beyond the far edge of the FVG
     atr_period: int = 14
     session_start_hour_utc: int = 7
     session_end_hour_utc: int = 20
@@ -105,7 +107,8 @@ def _bullish_signals(bars: list[Bar], cfg: StrategyConfig) -> list[Signal]:
             if t > setup["deadline"] or bar.low <= setup["sweep_extreme"] or bar.close < setup["fvg_low"]:
                 setup = None
             elif bar.low <= setup["fvg_high"] and bar.close > bar.open:
-                sl = setup["sweep_extreme"] - cfg.sl_buffer_atr * atr[t]
+                sl_base = setup["sweep_extreme"] if cfg.sl_at == "sweep" else setup["fvg_low"]
+                sl = sl_base - cfg.sl_buffer_atr * atr[t]
                 targets = [s.price for s in highs
                            if not s.taken and s.price > bar.close and t - s.index <= cfg.liquidity_lookback]
                 if targets and _in_session(bar, cfg) and bar.close > sl:

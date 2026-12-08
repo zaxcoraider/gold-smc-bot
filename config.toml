@@ -19,6 +19,7 @@ entry_timeout = 20       # candles allowed between the CHoCH/BOS and the FVG ent
 min_fvg_atr = 0.10       # ignore tiny gaps: FVG must be at least this x ATR
 sl_buffer_atr = 0.10     # SL goes this x ATR beyond the sweep wick
 min_rr = 1.5             # skip if TP (previous liquidity) is less than 1.5x the risk away
+sl_at = "sweep"          # "sweep" = SL beyond the sweep wick (your rule), "fvg" = tighter SL beyond the FVG
 atr_period = 14
 session_start_hour_utc = 7   # only enter between 07:00 and 20:00 UTC (London + New York)
 session_end_hour_utc = 20
