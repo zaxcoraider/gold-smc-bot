@@ -65,16 +65,51 @@ class MT5Broker:
             return int(self.utc_offset_override * 3600)
         return round((self.tick(symbol).time - time.time()) / 3600) * 3600
 
-    def closed_bars(self, symbol: str, timeframe: str, count: int) -> list[Bar]:
+    @staticmethod
+    def _timeframe(timeframe: str):
         tf = getattr(mt5, f"TIMEFRAME_{timeframe.upper()}", None)
         if tf is None:
             raise BrokerError(f"Unknown timeframe {timeframe}")
-        rates = mt5.copy_rates_from_pos(symbol, tf, 1, count)  # position 1 = skip the unfinished candle
-        if rates is None or len(rates) == 0:
-            raise BrokerError(f"No bars for {symbol}: {mt5.last_error()}")
+        return tf
+
+    def _to_bars(self, symbol: str, rates) -> list[Bar]:
         offset = self.server_utc_offset_seconds(symbol)
         return [Bar(datetime.fromtimestamp(int(r["time"]) - offset, tz=timezone.utc),
                     float(r["open"]), float(r["high"]), float(r["low"]), float(r["close"])) for r in rates]
+
+    def closed_bars(self, symbol: str, timeframe: str, count: int) -> list[Bar]:
+        rates = mt5.copy_rates_from_pos(symbol, self._timeframe(timeframe), 1, count)  # 1 = skip the unfinished candle
+        if rates is None or len(rates) == 0:
+            raise BrokerError(f"No bars for {symbol}: {mt5.last_error()}")
+        return self._to_bars(symbol, rates)
+
+    def history_bars(self, symbol: str, timeframe: str, max_bars: int, chunk: int = 20000) -> list[Bar]:
+        """Up to `max_bars` closed candles, fetched in pieces (MT5 rejects very large single requests).
+        Walks back in time until MT5 has no older data. If MT5 rejects a piece, the piece size is halved."""
+        tf = self._timeframe(timeframe)
+        pieces, pos, total = [], 1, 0
+        while total < max_bars:
+            n = min(chunk, max_bars - total)
+            rates = mt5.copy_rates_from_pos(symbol, tf, pos, n)
+            if rates is None or len(rates) == 0:
+                if chunk > 500:
+                    chunk //= 2          # maybe too big a piece: try smaller
+                    continue
+                break                    # no older history
+            pieces.append(rates)
+            pos += len(rates)
+            total += len(rates)
+            if len(rates) < n:
+                break                    # reached the oldest candle
+        if not pieces:
+            raise BrokerError(f"No bars for {symbol} {timeframe}: {mt5.last_error()}")
+        seen, bars = set(), []
+        for b in self._to_bars(symbol, [r for piece in reversed(pieces) for r in piece]):
+            if b.time not in seen:       # a new candle closing mid-download can shift one bar
+                seen.add(b.time)
+                bars.append(b)
+        bars.sort(key=lambda b: b.time)
+        return bars
 
     # --- trading --------------------------------------------------------------------
     def money_per_point_per_lot(self, symbol: str) -> float:

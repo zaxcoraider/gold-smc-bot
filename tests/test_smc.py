@@ -147,3 +147,31 @@ class RiskTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class HistoryDownloadTests(unittest.TestCase):
+    def test_history_bars_in_pieces(self):
+        """Pretend MT5 has 50,000 bars and rejects requests bigger than 8,000."""
+        from types import SimpleNamespace
+        import goldbot.broker_mt5 as bm
+        T0 = 1_700_000_000
+
+        def copy_rates_from_pos(symbol, tf, pos, n):
+            total = 50_000
+            if n > 8000 or pos > total:
+                return None
+            newest = total - pos               # index of the newest bar in this piece
+            oldest = max(0, newest - n + 1)
+            return [dict(time=T0 + 300 * i, open=1, high=2, low=0.5, close=1.5) for i in range(oldest, newest + 1)]
+
+        fake = SimpleNamespace(TIMEFRAME_M5=5, copy_rates_from_pos=copy_rates_from_pos, last_error=lambda: (-2, "x"))
+        old, bm.mt5 = bm.mt5, fake
+        try:
+            broker = bm.MT5Broker(None, None, None)
+            broker.utc_offset_override = 0
+            bars = broker.history_bars("XAUUSD", "M5", 250_000)
+        finally:
+            bm.mt5 = old
+        self.assertEqual(len(bars), 50_000)
+        self.assertEqual(bars[0].time.timestamp(), T0)
+        self.assertTrue(all(bars[i].time < bars[i + 1].time for i in range(len(bars) - 1)))

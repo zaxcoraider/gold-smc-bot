@@ -37,16 +37,18 @@ broker.symbol_info(symbol)
 
 for tf in args.timeframes:
     bars = []
-    for attempt in range(5):  # MT5 downloads old history in the background; ask again until it stops growing
+    for attempt in range(4):  # MT5 downloads old history in the background; ask again until it stops growing
         try:
-            got = broker.closed_bars(symbol, tf, args.bars)
+            got = broker.history_bars(symbol, tf, args.bars)
         except BrokerError as e:
             print(f"{tf}: {e} (retrying)")
             got = []
+        if got:
+            print(f"{tf}: got {len(got)} bars back to {got[0].time:%Y-%m-%d}")
         if bars and len(got) <= len(bars):
             break
         bars = got or bars
-        time.sleep(3)
+        time.sleep(5)
     if not bars:
         print(f"{tf}: no data")
         continue
