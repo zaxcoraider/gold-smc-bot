@@ -1,16 +1,13 @@
 @echo off
-REM Exports gold price history from the open MT5 window and uploads it to the private
-REM GitHub repo (branch "data") so it can be tested on the Mac. MT5 must be open and logged in.
+REM Exports gold price history from the open MT5 window and saves it as gold-data.zip
+REM on your Desktop. MT5 must be open and logged in.
 cd /d "%~dp0"
 python tools\export_mt5_history.py M5 M15 H1
 if errorlevel 1 goto :fail
-git checkout -B data
-git add -f data\*.csv
-git -c user.name=gold-bot -c user.email=gold-bot@localhost commit -m "Price history export"
-git push -f origin data
-git checkout main
+powershell -NoProfile -Command "Compress-Archive -Force -Path 'data\*.csv' -DestinationPath ([Environment]::GetFolderPath('Desktop') + '\gold-data.zip')"
+if errorlevel 1 goto :fail
 echo.
-echo Done. Tell Claude: "data uploaded".
+echo Done. gold-data.zip is on your Desktop. Send it to your Mac (Google Drive, email, USB...).
 pause
 exit /b 0
 :fail

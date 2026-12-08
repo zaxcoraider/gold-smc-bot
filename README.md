@@ -30,7 +30,7 @@ goldbot/practice.py      run the live bot against past candles
 goldbot/risk.py          lot size from risk %
 tools/download_sample.py 60 days of gold prices from Yahoo (for testing on a Mac)
 tools/export_mt5_history.py  your broker's real gold history (Windows)
-export_data.bat          Windows: export history and upload it for testing on the Mac
+export_data.bat          Windows: export history to gold-data.zip on the Desktop
 tests/                   checks every rule on hand-made candles
 ```
 
@@ -52,7 +52,7 @@ daily limits) with a pretend broker. Nothing is sent anywhere.
 
 ## Updating the Windows server
 
-Code is changed on the Mac and pushed to the private GitHub repo. On Windows, double-click
+Code is changed on the Mac and pushed to the GitHub repo. On Windows, double-click
 `update.bat`, then restart the bot. `.env` never leaves the Windows server.
 
 ## Step 2: set up the Windows server (VPS)
@@ -73,10 +73,9 @@ Code is changed on the Mac and pushed to the private GitHub repo. On Windows, do
 
 On the Windows server, with MT5 open and logged in (Tools > Options > Charts > Max bars in chart =
 Unlimited, then restart MT5), double-click `export_data.bat`. It exports M5, M15 and H1 gold candles
-and uploads them to the private repo's `data` branch. On the Mac:
+into `gold-data.zip` on the Desktop. Move that file to the Mac, unzip it into `data/`, then:
 
 ```bash
-git fetch origin data && git restore --source=origin/data --worktree -- data
 python3 -m goldbot.backtest data/XAUUSD_M5.csv --risk 1
 ```
 You want **at least 100 trades** before trusting any result.
