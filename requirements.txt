@@ -1,0 +1,2 @@
+# Only needed on the Windows machine for live trading. Backtesting needs nothing extra.
+MetaTrader5>=5.0.45

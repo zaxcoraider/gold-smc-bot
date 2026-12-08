@@ -1,0 +1,116 @@
+"""Checks the strategy rules on hand-made candles.  Run:  python3 -m unittest discover tests"""
+import unittest
+from datetime import datetime, timedelta, timezone
+
+from goldbot.backtest import run
+from goldbot.data import Bar
+from goldbot.risk import lot_size
+from goldbot.smc import StrategyConfig, _mirror, find_signals
+
+CFG = StrategyConfig(swing_length=2, min_fvg_atr=0, sl_buffer_atr=0, min_rr=1.5,
+                     session_start_hour_utc=0, session_end_hour_utc=24)
+
+# (open, high, low, close)
+BULLISH_SETUP = [
+    (100, 101, 99, 100),
+    (100, 102, 99.5, 101),
+    (101, 140, 100, 108),       # 2: swing high 140 = buy-side liquidity (the TP target)
+    (108, 108.5, 104, 105),
+    (105, 106, 102, 103),
+    (103, 104, 100, 101),
+    (101, 102, 97, 98),
+    (98, 99, 95, 96),           # 7: swing low 95 = sell-side liquidity
+    (96, 104, 96.5, 103),       # 8: swing high 104 = a LOWER high -> breaking it is a CHoCH
+    (103, 103.5, 99, 100),
+    (100, 101, 97, 98),
+    (98, 99, 94, 98.5),         # 11: SWEEP - wick to 94 below 95, close back above
+    (98.5, 103, 98, 102.5),
+    (102.5, 109, 104.5, 108.5), # 13: closes above 104 = CHoCH, and leaves FVG 99 -> 104.5
+    (108.5, 109.5, 106, 107),
+    (107, 107.5, 103, 106),     # 15: dips into FVG but bearish candle -> no entry
+    (106, 107, 102, 106.5),     # 16: dips into FVG and closes bullish -> ENTRY
+    (106.5, 112, 106, 111),
+    (111, 125, 110, 124),
+    (124, 141, 123, 139),       # 19: reaches 140 -> TP
+    (139, 140, 135, 136),
+]
+
+
+def make_bars(rows):
+    t0 = datetime(2026, 1, 5, 8, 0, tzinfo=timezone.utc)
+    return [Bar(t0 + timedelta(minutes=15 * i), *r) for i, r in enumerate(rows)]
+
+
+class StrategyTests(unittest.TestCase):
+    def test_bullish_setup(self):
+        sigs = find_signals(make_bars(BULLISH_SETUP), CFG)
+        self.assertEqual(len(sigs), 1)
+        s = sigs[0]
+        self.assertEqual((s.index, s.direction, s.structure), (16, 1, "CHoCH"))
+        self.assertEqual((s.swept_level, s.sweep_extreme), (95, 94))
+        self.assertEqual((s.fvg_low, s.fvg_high), (99, 104.5))
+        self.assertEqual((s.entry, s.sl, s.tp), (106.5, 94, 140))
+
+    def test_bearish_is_mirror_image(self):
+        sigs = find_signals(_mirror(make_bars(BULLISH_SETUP)), CFG)
+        self.assertEqual(len(sigs), 1)
+        s = sigs[0]
+        self.assertEqual((s.index, s.direction, s.structure), (16, -1, "CHoCH"))
+        self.assertEqual((s.entry, s.sl, s.tp), (-106.5, -94, -140))
+        self.assertEqual((s.fvg_low, s.fvg_high), (-104.5, -99))
+
+    def test_no_signal_if_sweep_fails(self):
+        rows = list(BULLISH_SETUP)
+        rows[12] = (98.5, 99, 93, 93.5)  # closes back below the swept level -> setup cancelled
+        self.assertEqual([s for s in find_signals(make_bars(rows), CFG) if s.direction == 1], [])
+
+    def test_no_signal_outside_session(self):
+        cfg = StrategyConfig(**{**CFG.__dict__, "session_start_hour_utc": 13, "session_end_hour_utc": 20})
+        self.assertEqual(find_signals(make_bars(BULLISH_SETUP), cfg), [])
+
+    def test_min_rr_filter(self):
+        cfg = StrategyConfig(**{**CFG.__dict__, "min_rr": 3})  # RR here is 33.5/12.5 = 2.68
+        self.assertEqual(find_signals(make_bars(BULLISH_SETUP), cfg), [])
+
+    def test_no_lookahead(self):
+        """Signals must not change when future candles are added."""
+        bars = make_bars(BULLISH_SETUP)
+        self.assertEqual(find_signals(bars[:17], CFG), find_signals(bars, CFG))
+
+    def test_backtest_hits_tp(self):
+        trades, end, _, _ = run(make_bars(BULLISH_SETUP), CFG, 1.0, 10000, 0.0, 100, 0, 100, 10)
+        self.assertEqual(len(trades), 1)
+        self.assertEqual(trades[0]["exit"], 140)
+        self.assertGreater(end, 10000)
+
+
+class PracticeModeTests(unittest.TestCase):
+    def test_live_step_places_and_closes_trade(self):
+        from goldbot.broker_fake import FakeBroker
+        from goldbot.config import load_config
+        from goldbot.live import step
+        cfg = load_config()
+        cfg["strategy_obj"] = CFG
+        cfg["bot"]["dry_run"] = False
+        cfg["risk"].update(risk_percent=1.0, max_spread=1.0)
+        broker = FakeBroker(make_bars(BULLISH_SETUP), 10000, spread=0.0, warmup=17)  # bar 16 just closed
+        state = {}
+        step(broker, cfg, state, None, persist=False)
+        self.assertIsNotNone(broker.pos)
+        self.assertEqual((broker.pos["dir"], broker.pos["lots"]), (1, 0.08))  # $100 risk / $12.50 stop / $100
+        while broker.advance():
+            pass
+        self.assertEqual(len(broker.closed_trades), 1)
+        self.assertEqual(broker.closed_trades[0]["exit"], 140)
+
+
+class RiskTests(unittest.TestCase):
+    def test_lot_size(self):
+        # $10,000 x 1% = $100 risk; $10 stop x $100 per lot = $1000/lot -> 0.10 lots
+        self.assertEqual(lot_size(10000, 1, 10, 100), 0.10)
+        self.assertEqual(lot_size(10000, 10, 10, 100), 1.00)
+        self.assertEqual(lot_size(100, 1, 10, 100), 0.0)  # too small for 0.01 lot
+
+
+if __name__ == "__main__":
+    unittest.main()

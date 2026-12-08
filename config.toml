@@ -1,0 +1,39 @@
+# Gold SMC bot settings. Prices are in dollars of gold price (e.g. 0.50 = 50 cents).
+
+[market]
+symbol = "XAUUSD"        # your broker's exact name for gold: XAUUSD, GOLD, XAUUSD.m, XAUUSDm ...
+timeframe = "M15"        # M1, M5, M15, M30, H1, H4
+
+[risk]
+risk_percent = 10.0      # YOUR rule. Warning: 5 losses in a row = -41%. 1-2 is the usual safe range.
+max_daily_loss_percent = 20.0  # stop opening new trades for the day after losing this much
+max_trades_per_day = 3
+max_spread = 0.50        # skip a trade if the gold spread is wider than this
+max_lots = 5.0           # hard cap on trade size, whatever the risk maths says
+
+[strategy]
+swing_length = 3         # candles on each side that make a swing high/low (= liquidity)
+liquidity_lookback = 300 # only swing points from the last N candles count as liquidity
+bos_timeout = 20         # candles allowed between the sweep and the CHoCH/BOS
+entry_timeout = 20       # candles allowed between the CHoCH/BOS and the FVG entry
+min_fvg_atr = 0.10       # ignore tiny gaps: FVG must be at least this x ATR
+sl_buffer_atr = 0.10     # SL goes this x ATR beyond the sweep wick
+min_rr = 1.5             # skip if TP (previous liquidity) is less than 1.5x the risk away
+atr_period = 14
+session_start_hour_utc = 7   # only enter between 07:00 and 20:00 UTC (London + New York)
+session_end_hour_utc = 20
+
+[bot]
+dry_run = true           # true = only log what it WOULD do. Set false to send orders.
+allow_live = false       # false = refuse to run on a real-money account. Keep false until proven.
+magic_number = 770011    # tags this bot's trades so it never touches your manual trades
+poll_seconds = 10
+bars_to_load = 600
+max_slippage_points = 50 # for gold usually 50 points = $0.50
+server_utc_offset_hours = "auto"  # or a number like 2 if auto-detection is wrong
+
+[backtest]
+starting_balance = 10000
+spread = 0.30            # typical gold spread in $, added on every entry
+contract_size = 100      # 1 lot = 100 oz at most brokers -> $100 per $1 move per lot
+commission_per_lot = 0.0 # round-trip commission per lot, if your broker charges one

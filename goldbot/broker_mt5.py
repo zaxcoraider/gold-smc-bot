@@ -1,0 +1,115 @@
+"""Thin wrapper around the official MetaTrader5 Python package (Windows only)."""
+import time
+from datetime import datetime, timezone
+
+from .data import Bar
+
+try:
+    import MetaTrader5 as mt5
+except ImportError:  # on Mac/Linux: backtesting still works, live trading does not
+    mt5 = None
+
+
+class BrokerError(RuntimeError):
+    pass
+
+
+class MT5Broker:
+    def __init__(self, login: int, password: str, server: str, terminal_path: str | None = None):
+        if mt5 is None:
+            raise BrokerError("MetaTrader5 package not installed. Live trading needs Windows: "
+                              "pip install MetaTrader5")
+        self.login, self.password, self.server, self.path = login, password, server, terminal_path
+        self.utc_offset_override = None
+
+    # --- connection -----------------------------------------------------------------
+    def connect(self) -> None:
+        kwargs = dict(login=self.login, password=self.password, server=self.server)
+        if self.path:
+            kwargs["path"] = self.path
+        if not mt5.initialize(**kwargs):
+            raise BrokerError(f"Could not connect to MT5: {mt5.last_error()}")
+
+    def shutdown(self) -> None:
+        mt5.shutdown()
+
+    def now(self) -> datetime:
+        return datetime.now(timezone.utc)
+
+    def account(self):
+        info = mt5.account_info()
+        if info is None:
+            raise BrokerError(f"No account info: {mt5.last_error()}")
+        return info
+
+    def is_demo(self) -> bool:
+        return self.account().trade_mode == mt5.ACCOUNT_TRADE_MODE_DEMO
+
+    # --- market data ----------------------------------------------------------------
+    def symbol_info(self, symbol: str):
+        if not mt5.symbol_select(symbol, True):
+            raise BrokerError(f"Symbol '{symbol}' not found. Check the exact gold name in Market Watch "
+                              f"(e.g. XAUUSD, GOLD, XAUUSD.m) and put it in config.toml.")
+        return mt5.symbol_info(symbol)
+
+    def tick(self, symbol: str):
+        t = mt5.symbol_info_tick(symbol)
+        if t is None:
+            raise BrokerError(f"No price for {symbol}: {mt5.last_error()}")
+        return t
+
+    def server_utc_offset_seconds(self, symbol: str) -> int:
+        """MT5 bar times are in the broker's server time zone. Work out the gap to UTC."""
+        if self.utc_offset_override is not None:
+            return int(self.utc_offset_override * 3600)
+        return round((self.tick(symbol).time - time.time()) / 3600) * 3600
+
+    def closed_bars(self, symbol: str, timeframe: str, count: int) -> list[Bar]:
+        tf = getattr(mt5, f"TIMEFRAME_{timeframe.upper()}", None)
+        if tf is None:
+            raise BrokerError(f"Unknown timeframe {timeframe}")
+        rates = mt5.copy_rates_from_pos(symbol, tf, 1, count)  # position 1 = skip the unfinished candle
+        if rates is None or len(rates) == 0:
+            raise BrokerError(f"No bars for {symbol}: {mt5.last_error()}")
+        offset = self.server_utc_offset_seconds(symbol)
+        return [Bar(datetime.fromtimestamp(int(r["time"]) - offset, tz=timezone.utc),
+                    float(r["open"]), float(r["high"]), float(r["low"]), float(r["close"])) for r in rates]
+
+    # --- trading --------------------------------------------------------------------
+    def money_per_point_per_lot(self, symbol: str) -> float:
+        info = self.symbol_info(symbol)
+        return info.trade_tick_value / info.trade_tick_size
+
+    def positions(self, symbol: str, magic: int) -> list:
+        return [p for p in (mt5.positions_get(symbol=symbol) or []) if p.magic == magic]
+
+    def market_order(self, symbol: str, direction: int, lots: float, sl: float, tp: float,
+                     magic: int, max_slippage_points: int, comment: str = "gold-smc"):
+        info = self.symbol_info(symbol)
+        tick = self.tick(symbol)
+        if info.filling_mode & 1:
+            filling = mt5.ORDER_FILLING_FOK
+        elif info.filling_mode & 2:
+            filling = mt5.ORDER_FILLING_IOC
+        else:
+            filling = mt5.ORDER_FILLING_RETURN
+        request = {
+            "action": mt5.TRADE_ACTION_DEAL,
+            "symbol": symbol,
+            "volume": float(lots),
+            "type": mt5.ORDER_TYPE_BUY if direction == 1 else mt5.ORDER_TYPE_SELL,
+            "price": tick.ask if direction == 1 else tick.bid,
+            "sl": round(sl, info.digits),
+            "tp": round(tp, info.digits),
+            "deviation": int(max_slippage_points),
+            "magic": int(magic),
+            "comment": comment[:31],
+            "type_time": mt5.ORDER_TIME_GTC,
+            "type_filling": filling,
+        }
+        result = mt5.order_send(request)
+        if result is None:
+            raise BrokerError(f"order_send failed: {mt5.last_error()}")
+        if result.retcode != mt5.TRADE_RETCODE_DONE:
+            raise BrokerError(f"Order rejected, code {result.retcode}: {result.comment}")
+        return result

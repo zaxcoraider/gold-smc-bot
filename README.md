@@ -1,0 +1,86 @@
+# Gold SMC Bot for MetaTrader 5
+
+Trades XAUUSD with your rules: **Liquidity sweep → CHoCH/BOS → FVG → price-action entry → SL beyond the sweep, TP at the previous liquidity.**
+
+The exact rules the computer follows are written at the top of `goldbot/smc.py`. All numbers are in `config.toml`.
+
+## Safety defaults (leave them on until the bot has proven itself)
+
+| Setting | Default | What it does |
+|---|---|---|
+| `dry_run` | `true` | Logs what it *would* trade. Sends no orders. |
+| `allow_live` | `false` | Refuses to run on a real-money account. |
+| `max_daily_loss_percent` | 20 | Stops new trades for the day after this loss. |
+| `max_trades_per_day` | 3 | |
+| `max_spread` | 0.50 | Skips trades when the spread is wide (news, rollover). |
+| `max_lots` | 5 | Hard cap on trade size. |
+
+**About `risk_percent = 10`:** this is your setting. 5 losses in a row cost 41% of the account, and 10 in a row cost 65%. In the 60-day test, 3 losing trades took the account down 27%. Most traders use 0.5–2%.
+
+## Files
+
+```
+config.toml              all settings
+goldbot/smc.py           the strategy (sweep, CHoCH/BOS, FVG, entry, SL/TP)
+goldbot/backtest.py      test the strategy on past prices
+goldbot/live.py          the live bot (Windows + MT5)
+goldbot/broker_mt5.py    talks to MT5
+goldbot/broker_fake.py   pretend broker for practice mode
+goldbot/practice.py      run the live bot against past candles
+goldbot/risk.py          lot size from risk %
+tools/download_sample.py 60 days of gold prices from Yahoo (for testing on a Mac)
+tools/export_mt5_history.py  your broker's real gold history (Windows)
+tests/                   checks every rule on hand-made candles
+```
+
+## Step 1: test on your Mac (works now)
+
+```bash
+python3 -m unittest discover tests                 # check the rules
+python3 tools/download_sample.py                   # get sample gold prices
+python3 -m goldbot.backtest data/gold_m15_sample.csv --risk 1 --trades data/trades.csv
+```
+
+### Practice mode: run the real live-bot code on your Mac
+
+```bash
+python3 -m goldbot.practice data/gold_m15_sample.csv --risk 1
+```
+Replays past candles through the exact code the live bot uses (safety checks, lot sizing,
+daily limits) with a pretend broker. Nothing is sent anywhere.
+
+## Updating the Windows server
+
+Code is changed on the Mac and pushed to the private GitHub repo. On Windows, double-click
+`update.bat`, then restart the bot. `.env` never leaves the Windows server.
+
+## Step 2: set up the Windows server (VPS)
+
+1. Rent a small Windows VPS (2 GB RAM is enough). Pick one close to your broker's servers (usually London or New York).
+2. On the VPS, install **MT5 from your broker** and log in to a **DEMO** account.
+3. In MT5: Tools → Options → Expert Advisors → tick **"Allow algorithmic trading"**.
+4. Install **Python 3.12** from python.org (tick "Add to PATH").
+5. Copy this folder to the VPS, then in a terminal inside it run:
+   ```
+   pip install -r requirements.txt
+   copy .env.example .env
+   notepad .env        (fill in your DEMO login, password and server)
+   ```
+6. In `config.toml`, set `symbol` to the exact gold name in your MT5 Market Watch.
+
+## Step 3: get real history and backtest properly
+
+On the VPS: `python tools/export_mt5_history.py 100000`, then copy `data/XAUUSD_M15.csv` back to your Mac and backtest it. You want **at least 100 trades** before trusting any result.
+
+## Step 4: run the bot (demo, dry run)
+
+```
+python -m goldbot.live
+```
+It writes to `logs/bot.log`. Let it run for 2–4 weeks with `dry_run = true`, then set `dry_run = false` (still on demo). Only then, and only on purpose, consider `allow_live = true`.
+
+## Known limits
+
+- **No news filter yet.** US jobs reports, CPI and Fed days can jump gold $30+ in seconds. For now, stop the bot on those days.
+- The backtest has no slippage beyond the spread, so real results will be a bit worse.
+- Only one trade at a time.
