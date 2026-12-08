@@ -2,7 +2,7 @@
 REM Exports gold price history from the open MT5 window and saves it as gold-data.zip
 REM on your Desktop. MT5 must be open and logged in.
 cd /d "%~dp0"
-python tools\export_mt5_history.py M5 M15 H1
+python tools\export_mt5_history.py M5 M15 M30 H1
 if errorlevel 1 goto :fail
 powershell -NoProfile -Command "Compress-Archive -Force -Path 'data\*.csv' -DestinationPath ([Environment]::GetFolderPath('Desktop') + '\gold-data.zip')"
 if errorlevel 1 goto :fail

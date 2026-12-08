@@ -2,7 +2,7 @@
 
 [market]
 symbol = "XAUUSD"        # your broker's exact name for gold: XAUUSD, GOLD, XAUUSD.m, XAUUSDm ...
-timeframe = "M15"        # M1, M5, M15, M30, H1, H4
+timeframe = "M5"         # your chart        # M1, M5, M15, M30, H1, H4
 
 [risk]
 risk_percent = 10.0      # YOUR rule. Warning: 5 losses in a row = -41%. 1-2 is the usual safe range.
@@ -14,17 +14,18 @@ max_lots = 5.0           # hard cap on trade size, whatever the risk maths says
 
 [strategy]
 swing_length = 3         # candles on each side that make a swing high/low (= liquidity)
-liquidity_lookback = 300 # only swing points from the last N candles (of the liquidity chart) count
-bos_timeout = 20         # candles allowed between the sweep and the CHoCH/BOS
-entry_timeout = 20       # candles allowed between the CHoCH/BOS and the FVG entry
+liquidity_lookback = 1800 # only swing points from the last N candles (of the liquidity chart) count
+bos_timeout = 216        # candles allowed between the sweep and the CHoCH/BOS (216 x M5 = 18 hours)
+entry_timeout = 288      # candles allowed between the CHoCH/BOS and the FVG entry (288 x M5 = 24 hours)
 min_fvg_atr = 0.10       # ignore tiny gaps: FVG must be at least this x ATR
 sl_buffer_atr = 0.10     # SL goes this x ATR beyond the sweep wick
 min_rr = 1.0             # skip if TP (previous liquidity) is closer than the SL
-sl_at = "sweep"          # "sweep" = SL beyond the sweep wick (your rule), "fvg" = tighter SL beyond the FVG
+sl_at = "swing"          # your rule: SL beyond the previous swing low/high outside the FVG. "sweep" = beyond the sweep wick, "fvg" = beyond the FVG
+tp_mode = "first_at_rr"  # TP at the first liquidity at least min_rr x risk away. "nearest" = nearest liquidity
 atr_period = 14
-structure = "choch_then_bos"  # your rule: sweep, then CHoCH, then BOS. "either" = one break is enough
+structure = "either"     # your rule: CHoCH or BOS (one break). "choch_then_bos" = both, one after the other
 entry = "retest"         # your rule: enter when price comes back into the FVG. "immediate" = enter on the BOS candle
-cancel_on = "level"      # before CHoCH/BOS, cancel if price closes below: "level" (swept level) or "wick" (sweep low)
+cancel_on = "wick"      # before CHoCH/BOS, cancel if price closes below: "level" (swept level) or "wick" (sweep low)
 reclaim_bars = 0         # candles allowed to close back above the swept level (0 = same candle)
 
 # Two-chart mode: liquidity (sweeps + TP targets) from a BIGGER chart, entries on the loaded chart.
@@ -32,7 +33,7 @@ reclaim_bars = 0         # candles allowed to close back above the swept level (
 #          min_rr = 2.0, and bars_to_load = 5000 below (needs liquidity_lookback x 12 M5 candles).
 htf_minutes = 0          # 0 = one chart. 60 = H1, 240 = H4, 1440 = D1
 htf_swing_length = 3
-structure_lookback = 300 # candles of the loaded chart to look back for the CHoCH/BOS swing high
+structure_lookback = 1800 # candles of the loaded chart to look back for the CHoCH/BOS swing high
 session_start_hour_utc = 0   # 0 and 24 = trade at any hour. 7 and 20 = London + New York only
 session_end_hour_utc = 24
 
@@ -41,7 +42,7 @@ dry_run = true           # true = only log what it WOULD do. Set false to send o
 allow_live = false       # false = refuse to run on a real-money account. Keep false until proven.
 magic_number = 770011    # tags this bot's trades so it never touches your manual trades
 poll_seconds = 10
-bars_to_load = 600
+bars_to_load = 2500       # must cover liquidity_lookback
 max_slippage_points = 50 # for gold usually 50 points = $0.50
 server_utc_offset_hours = "auto"  # or a number like 2 if auto-detection is wrong
 

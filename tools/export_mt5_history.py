@@ -22,7 +22,7 @@ from goldbot.config import ROOT, load_config, load_env  # noqa: E402
 from goldbot.data import save_csv  # noqa: E402
 
 ap = argparse.ArgumentParser()
-ap.add_argument("timeframes", nargs="*", default=["M5", "M15", "H1"])
+ap.add_argument("timeframes", nargs="*", default=["M5", "M15", "M30", "H1"])
 ap.add_argument("--bars", type=int, default=250000, help="max candles per timeframe")
 args = ap.parse_args()
 

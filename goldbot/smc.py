@@ -14,14 +14,17 @@ The steps for a BUY (a SELL is the exact mirror image):
                   break must be a CHoCH, then within `bos_timeout` more candles price must close
                   above the newest swing high formed after it (the BOS). If price first closes back below the swept level
                   (cancel_on = "level") or below the sweep wick (cancel_on = "wick"), it's cancelled.
-4. FVG          - in the move from the sweep to the break, find the latest bullish gap:
+4. FVG          - in the move from the sweep to the break (the sweep candle itself may be the
+                  middle candle of the gap), find the latest bullish gap:
                   high of candle[i-2] < low of candle[i]. Gap must be >= `min_fvg_atr` x ATR.
 5. Entry        - entry = "retest": within `entry_timeout` candles, price dips into the FVG and
                   that candle closes bullish without closing below the FVG.
                   entry = "immediate": straight away, on the close of the breaking candle.
                   Either way the trade is entered at the next candle's open.
 6. SL / TP      - SL just below the sweep low (+ `sl_buffer_atr` x ATR), or with
-                  sl_at = "fvg", just below the bottom of the FVG (tighter stop).
+                  sl_at = "fvg", just below the bottom of the FVG (tighter stop), or with
+                  sl_at = "swing", just below the previous swing low under the FVG.
+                  tp_mode = "first_at_rr": TP at the first liquidity at least min_rr x risk away.
                   TP at the previous liquidity: the nearest untouched liquidity high above entry
                   (from the bigger chart in two-chart mode). Skip if reward/risk < `min_rr`.
 
@@ -43,7 +46,9 @@ class StrategyConfig:
     min_fvg_atr: float = 0.10
     sl_buffer_atr: float = 0.10
     min_rr: float = 1.5
-    sl_at: str = "sweep"           # "sweep" = beyond the sweep wick, "fvg" = beyond the far edge of the FVG
+    sl_at: str = "sweep"           # "sweep" = beyond the sweep wick, "fvg" = beyond the far edge of the FVG,
+                                   # "swing" = beyond the previous swing low (high for sells) outside the FVG
+    tp_mode: str = "nearest"       # "nearest" = nearest liquidity, "first_at_rr" = first liquidity >= min_rr x risk away
     atr_period: int = 14
     session_start_hour_utc: int = 7
     session_end_hour_utc: int = 20
@@ -155,6 +160,7 @@ def _bullish_signals(bars: list[Bar], cfg: StrategyConfig) -> list[Signal]:
         return group_of[t] if two_chart else t
 
     own_highs: list[_Swing] = []      # loaded-chart swing highs (for CHoCH/BOS)
+    own_lows: list[_Swing] = []       # loaded-chart swing lows (for sl_at = "swing")
     liq_highs: list[_Swing] = []      # untouched buy-side liquidity (TP targets)
     liq_lows: list[_Swing] = []       # untouched sell-side liquidity (sweep candidates)
     pending = []                      # levels wicked through, waiting for a close back above
@@ -178,12 +184,20 @@ def _bullish_signals(bars: list[Bar], cfg: StrategyConfig) -> list[Signal]:
 
         def try_signal(setup):
             """Signal on this candle's close if SL/TP/session/RR rules allow it."""
-            sl_base = setup["sweep_extreme"] if cfg.sl_at == "sweep" else setup["fvg_low"]
+            if cfg.sl_at == "sweep":
+                sl_base = setup["sweep_extreme"]
+            elif cfg.sl_at == "fvg":
+                sl_base = setup["fvg_low"]
+            else:  # previous swing low below the FVG (falls back to the sweep wick)
+                below = [s for s in own_lows if s.price < setup["fvg_low"]]
+                sl_base = below[-1].price if below else setup["sweep_extreme"]
             sl = sl_base - cfg.sl_buffer_atr * atr[t]
-            targets = [s.price for s in liq_highs
-                       if s.price > bar.close and now - s.index <= cfg.liquidity_lookback]
+            targets = sorted(s.price for s in liq_highs
+                             if s.price > bar.close and now - s.index <= cfg.liquidity_lookback)
+            if cfg.tp_mode == "first_at_rr":
+                targets = [p for p in targets if p - bar.close >= cfg.min_rr * (bar.close - sl)]
             if targets and _in_session(bar, cfg) and bar.close > sl:
-                sig = Signal(t, bar.time, 1, bar.close, sl, min(targets), setup["swept_level"],
+                sig = Signal(t, bar.time, 1, bar.close, sl, targets[0], setup["swept_level"],
                              setup["sweep_extreme"], setup["structure"], setup["fvg_low"], setup["fvg_high"])
                 if sig.rr >= cfg.min_rr:
                     signals.append(sig)
@@ -219,7 +233,8 @@ def _bullish_signals(bars: list[Bar], cfg: StrategyConfig) -> list[Signal]:
                     if setup["stage"] == "bos2":
                         setup["structure"] = "CHoCH+BOS"
                     fvg = None
-                    for i in range(t, setup["sweep_index"] + 1, -1):
+                    # FVG = gap between candle i-2 and candle i; the sweep candle may be the middle one
+                    for i in range(t, setup["sweep_index"], -1):
                         lo, hi = bars[i - 2].high, bars[i].low
                         if hi - lo < max(cfg.min_fvg_atr * atr[i], 1e-9):
                             continue
@@ -256,9 +271,10 @@ def _bullish_signals(bars: list[Bar], cfg: StrategyConfig) -> list[Signal]:
                 own_highs.append(_Swing(bars[p].high, p))
                 if not two_chart:
                     liq_highs.append(_Swing(bars[p].high, p))
-            if not two_chart and bars[p].low < min(b.low for b in bars[p - L:p]) \
-                    and bars[p].low <= min(b.low for b in bars[p + 1:t + 1]):
-                liq_lows.append(_Swing(bars[p].low, p))
+            if bars[p].low < min(b.low for b in bars[p - L:p]) and bars[p].low <= min(b.low for b in bars[p + 1:t + 1]):
+                own_lows.append(_Swing(bars[p].low, p))
+                if not two_chart:
+                    liq_lows.append(_Swing(bars[p].low, p))
         if two_chart:
             while hp < len(htf_highs) and htf_highs[hp][0] <= t:
                 _, price, gi = htf_highs[hp]
@@ -274,6 +290,7 @@ def _bullish_signals(bars: list[Bar], cfg: StrategyConfig) -> list[Signal]:
         # Keep the lists short (old levels are ignored anyway).
         if t % 200 == 0:
             own_highs = [s for s in own_highs if t - s.index <= cfg.structure_lookback]
+            own_lows = [s for s in own_lows if t - s.index <= cfg.structure_lookback]
             liq_highs = [s for s in liq_highs if now - s.index <= cfg.liquidity_lookback]
             liq_lows = [s for s in liq_lows if now - s.index <= cfg.liquidity_lookback]
 
