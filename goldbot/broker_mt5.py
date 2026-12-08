@@ -24,7 +24,8 @@ class MT5Broker:
 
     # --- connection -----------------------------------------------------------------
     def connect(self) -> None:
-        kwargs = dict(login=self.login, password=self.password, server=self.server)
+        # Without a login we attach to the MT5 window that is already open and logged in.
+        kwargs = dict(login=self.login, password=self.password, server=self.server) if self.login else {}
         if self.path:
             kwargs["path"] = self.path
         if not mt5.initialize(**kwargs):

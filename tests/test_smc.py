@@ -84,6 +84,39 @@ class StrategyTests(unittest.TestCase):
         self.assertGreater(end, 10000)
 
 
+class TwoChartTests(unittest.TestCase):
+    def random_walk(self, n=3000, seed=7):
+        import random
+        rnd = random.Random(seed)
+        t0 = datetime(2026, 1, 5, 0, 0, tzinfo=timezone.utc)
+        bars, price = [], 2000.0
+        for i in range(n):
+            o = price
+            c = o + rnd.gauss(0, 2)
+            h, l = max(o, c) + abs(rnd.gauss(0, 1)), min(o, c) - abs(rnd.gauss(0, 1))
+            bars.append(Bar(t0 + timedelta(minutes=5 * i), o, h, l, c))
+            price = c
+        return bars
+
+    def test_two_chart_has_no_lookahead(self):
+        bars = self.random_walk()
+        cfg = StrategyConfig(htf_minutes=60, reclaim_bars=3, bos_timeout=36, entry_timeout=36, min_rr=1.0,
+                             session_start_hour_utc=0, session_end_hour_utc=24, cancel_on="wick", sl_at="fvg")
+        full = find_signals(bars, cfg)
+        self.assertGreater(len(full), 0)
+        for k in (900, 1700, 2500):
+            self.assertEqual(find_signals(bars[:k], cfg), [s for s in full if s.index < k])
+
+    def test_htf_swing_only_ready_after_bigger_candles_close(self):
+        from goldbot.smc import _htf_swings
+        bars = self.random_walk(600)
+        highs, lows, group_of = _htf_swings(bars, 60, 3)
+        for ready, _, gi in highs + lows:
+            # ready = last 5-minute candle of the H1 candle 3 hours after the swing candle
+            self.assertEqual(group_of[ready], gi + 3)
+            self.assertEqual(bars[ready].time.minute, 55)
+
+
 class PracticeModeTests(unittest.TestCase):
     def test_live_step_places_and_closes_trade(self):
         from goldbot.broker_fake import FakeBroker

@@ -13,7 +13,7 @@ max_lots = 5.0           # hard cap on trade size, whatever the risk maths says
 
 [strategy]
 swing_length = 3         # candles on each side that make a swing high/low (= liquidity)
-liquidity_lookback = 300 # only swing points from the last N candles count as liquidity
+liquidity_lookback = 300 # only swing points from the last N candles (of the liquidity chart) count
 bos_timeout = 20         # candles allowed between the sweep and the CHoCH/BOS
 entry_timeout = 20       # candles allowed between the CHoCH/BOS and the FVG entry
 min_fvg_atr = 0.10       # ignore tiny gaps: FVG must be at least this x ATR
@@ -21,6 +21,15 @@ sl_buffer_atr = 0.10     # SL goes this x ATR beyond the sweep wick
 min_rr = 1.5             # skip if TP (previous liquidity) is less than 1.5x the risk away
 sl_at = "sweep"          # "sweep" = SL beyond the sweep wick (your rule), "fvg" = tighter SL beyond the FVG
 atr_period = 14
+cancel_on = "level"      # before CHoCH/BOS, cancel if price closes below: "level" (swept level) or "wick" (sweep low)
+reclaim_bars = 0         # candles allowed to close back above the swept level (0 = same candle)
+
+# Two-chart mode: liquidity (sweeps + TP targets) from a BIGGER chart, entries on the loaded chart.
+# Example: timeframe = "M5" above, htf_minutes = 60 (H1), reclaim_bars = 3, bos_timeout = entry_timeout = 36,
+#          min_rr = 2.0, and bars_to_load = 5000 below (needs liquidity_lookback x 12 M5 candles).
+htf_minutes = 0          # 0 = one chart. 60 = H1, 240 = H4, 1440 = D1
+htf_swing_length = 3
+structure_lookback = 300 # candles of the loaded chart to look back for the CHoCH/BOS swing high
 session_start_hour_utc = 7   # only enter between 07:00 and 20:00 UTC (London + New York)
 session_end_hour_utc = 20
 

@@ -30,6 +30,7 @@ goldbot/practice.py      run the live bot against past candles
 goldbot/risk.py          lot size from risk %
 tools/download_sample.py 60 days of gold prices from Yahoo (for testing on a Mac)
 tools/export_mt5_history.py  your broker's real gold history (Windows)
+export_data.bat          Windows: export history and upload it for testing on the Mac
 tests/                   checks every rule on hand-made candles
 ```
 
@@ -70,7 +71,20 @@ Code is changed on the Mac and pushed to the private GitHub repo. On Windows, do
 
 ## Step 3: get real history and backtest properly
 
-On the VPS: `python tools/export_mt5_history.py 100000`, then copy `data/XAUUSD_M15.csv` back to your Mac and backtest it. You want **at least 100 trades** before trusting any result.
+On the Windows server, with MT5 open and logged in (Tools > Options > Charts > Max bars in chart =
+Unlimited, then restart MT5), double-click `export_data.bat`. It exports M5, M15 and H1 gold candles
+and uploads them to the private repo's `data` branch. On the Mac:
+
+```bash
+git fetch origin data && git restore --source=origin/data --worktree -- data
+python3 -m goldbot.backtest data/XAUUSD_M5.csv --risk 1
+```
+You want **at least 100 trades** before trusting any result.
+
+## Two-chart mode
+
+Set `htf_minutes` in `config.toml` (e.g. 60 = liquidity from H1) and load a smaller chart
+(e.g. `timeframe = "M5"`). See the comments in `config.toml` for a full example.
 
 ## Step 4: run the bot (demo, dry run)
 
