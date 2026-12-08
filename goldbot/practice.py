@@ -19,6 +19,7 @@ def main():
     ap = argparse.ArgumentParser(description="Run the live bot against past candles (no real orders).")
     ap.add_argument("csv")
     ap.add_argument("--risk", type=float, help="risk %% per trade (default: config.toml)")
+    ap.add_argument("--config", default=None, help="settings file (default: config.toml)")
     ap.add_argument("--balance", type=float, help="starting balance (default: config.toml)")
     ap.add_argument("--last", type=int, help="only use the last N candles (practice mode is slow on huge files)")
     ap.add_argument("--verbose", action="store_true", help="also show the hourly 'no setup' lines")
@@ -29,7 +30,7 @@ def main():
     log.addHandler(handler)
     log.setLevel(logging.INFO if args.verbose else logging.WARNING + 1)
 
-    cfg = load_config()
+    cfg = load_config(args.config) if args.config else load_config()
     if args.risk is not None:
         cfg["risk"]["risk_percent"] = args.risk
     cfg["bot"]["dry_run"] = False  # "orders" go to the pretend broker

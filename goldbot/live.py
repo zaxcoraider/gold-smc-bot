@@ -11,6 +11,7 @@ import logging
 import os
 import sys
 import time
+from pathlib import Path
 
 from .broker_mt5 import BrokerError, MT5Broker
 from .config import ROOT, load_config, load_env
@@ -19,13 +20,14 @@ from .smc import find_signals
 
 LOG_DIR = ROOT / "logs"
 STATE_FILE = LOG_DIR / "state.json"
+LOG_FILE = LOG_DIR / "bot.log"
 log = logging.getLogger("goldbot")
 
 
 def setup_logging():
     LOG_DIR.mkdir(exist_ok=True)
     fmt = logging.Formatter("%(asctime)s  %(levelname)-7s %(message)s")
-    for h in (logging.StreamHandler(sys.stdout), logging.FileHandler(LOG_DIR / "bot.log", encoding="utf-8")):
+    for h in (logging.StreamHandler(sys.stdout), logging.FileHandler(LOG_FILE, encoding="utf-8")):
         h.setFormatter(fmt)
         log.addHandler(h)
     log.setLevel(logging.INFO)
@@ -43,9 +45,17 @@ def save_state(state: dict) -> None:
 
 
 def main():
+    import argparse
+    ap = argparse.ArgumentParser(description="Run the gold SMC bot on MT5.")
+    ap.add_argument("--config", default=None, help="settings file (default: config.toml)")
+    args = ap.parse_args()
+    global LOG_FILE, STATE_FILE
+    if args.config:  # e.g. config_m1.toml -> logs/bot_m1.log + logs/state_m1.json, so two bots don't mix
+        suffix = Path(args.config).stem.replace("config", "").strip("_-") or "alt"
+        LOG_FILE, STATE_FILE = LOG_DIR / f"bot_{suffix}.log", LOG_DIR / f"state_{suffix}.json"
     setup_logging()
     load_env()
-    cfg = load_config()
+    cfg = load_config(args.config) if args.config else load_config()
     mk, rk, bot, strat = cfg["market"], cfg["risk"], cfg["bot"], cfg["strategy_obj"]
     symbol, tf, magic = mk["symbol"], mk["timeframe"], bot["magic_number"]
 

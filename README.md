@@ -92,6 +92,16 @@ python -m goldbot.live
 ```
 It writes to `logs/bot.log`. Let it run for 2–4 weeks with `dry_run = true`, then set `dry_run = false` (still on demo). Only then, and only on purpose, consider `allow_live = true`.
 
+## 1-minute version
+
+`config_m1.toml` holds the same strategy for the M1 chart (waiting times scaled to the same
+real time). Export M1 history with `export_m1.bat`, then:
+
+```
+python3 -m goldbot.backtest data/XAUUSD_M1.csv --config config_m1.toml --balance 200
+python -m goldbot.live --config config_m1.toml      (Windows, demo; logs to logs/bot_m1.log)
+```
+
 ## Known limits
 
 - **No news filter yet.** US jobs reports, CPI and Fed days can jump gold $30+ in seconds. For now, stop the bot on those days.

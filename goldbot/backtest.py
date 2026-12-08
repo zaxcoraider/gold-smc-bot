@@ -105,11 +105,12 @@ def main():
     ap = argparse.ArgumentParser(description="Backtest the gold SMC strategy on a CSV of bars.")
     ap.add_argument("csv", help="CSV with time,open,high,low,close (bid prices)")
     ap.add_argument("--risk", type=float, help="risk %% per trade (default: config.toml)")
+    ap.add_argument("--config", default=None, help="settings file (default: config.toml)")
     ap.add_argument("--balance", type=float, help="starting balance (default: config.toml)")
     ap.add_argument("--trades", help="save the list of trades to this CSV file")
     args = ap.parse_args()
 
-    cfg = load_config()
+    cfg = load_config(args.config) if args.config else load_config()
     bt, rk = cfg["backtest"], cfg["risk"]
     risk = args.risk if args.risk is not None else rk["risk_percent"]
     if args.balance is not None:

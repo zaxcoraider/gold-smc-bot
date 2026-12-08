@@ -1,0 +1,54 @@
+# 1-MINUTE version. Run with:  python -m goldbot.live --config config_m1.toml
+# Gold SMC bot settings. Prices are in dollars of gold price (e.g. 0.50 = 50 cents).
+
+[market]
+symbol = "XAUUSD"        # your broker's exact name for gold: XAUUSD, GOLD, XAUUSD.m, XAUUSDm ...
+timeframe = "M1"         # 1-minute version of your strategy        # M1, M5, M15, M30, H1, H4
+
+[risk]
+risk_percent = 10.0      # YOUR rule. Warning: 5 losses in a row = -41%. 1-2 is the usual safe range.
+max_daily_loss_percent = 20.0  # stop opening new trades for the day after losing this much
+max_trades_per_day = 10  # your rule
+risk_base = "balance"    # lot size from "balance" or "equity" (balance + open profit/loss)
+max_spread = 0.50        # skip a trade if the gold spread is wider than this
+max_lots = 5.0           # hard cap on trade size, whatever the risk maths says
+
+[strategy]
+swing_length = 3         # candles on each side that make a swing high/low (= liquidity)
+liquidity_lookback = 9000 # only swing points from the last N candles (of the liquidity chart) count
+bos_timeout = 1080       # candles allowed between the sweep and the CHoCH/BOS (1080 x M1 = 18 hours)
+entry_timeout = 1440     # candles allowed between the CHoCH/BOS and the FVG entry (1440 x M1 = 24 hours)
+min_fvg_atr = 0.10       # ignore tiny gaps: FVG must be at least this x ATR
+sl_buffer_atr = 0.10     # SL goes this x ATR beyond the sweep wick
+min_rr = 1.0             # skip if TP (previous liquidity) is closer than the SL
+sl_at = "swing"          # your rule: SL beyond the previous swing low/high outside the FVG. "sweep" = beyond the sweep wick, "fvg" = beyond the FVG
+tp_mode = "first_at_rr"  # TP at the first liquidity at least min_rr x risk away. "nearest" = nearest liquidity
+atr_period = 14
+structure = "either"     # your rule: CHoCH or BOS (one break). "choch_then_bos" = both, one after the other
+entry = "retest"         # your rule: enter when price comes back into the FVG. "immediate" = enter on the BOS candle
+cancel_on = "wick"      # before CHoCH/BOS, cancel if price closes below: "level" (swept level) or "wick" (sweep low)
+reclaim_bars = 0         # candles allowed to close back above the swept level (0 = same candle)
+
+# Two-chart mode: liquidity (sweeps + TP targets) from a BIGGER chart, entries on the loaded chart.
+# Example: timeframe = "M5" above, htf_minutes = 60 (H1), reclaim_bars = 3, bos_timeout = entry_timeout = 36,
+#          min_rr = 2.0, and bars_to_load = 5000 below (needs liquidity_lookback x 12 M5 candles).
+htf_minutes = 0          # 0 = one chart. 60 = H1, 240 = H4, 1440 = D1
+htf_swing_length = 3
+structure_lookback = 9000 # candles of the loaded chart to look back for the CHoCH/BOS swing high
+session_start_hour_utc = 0   # 0 and 24 = trade at any hour. 7 and 20 = London + New York only
+session_end_hour_utc = 24
+
+[bot]
+dry_run = false          # false = send orders (demo only while allow_live = false). true = only log.
+allow_live = false       # false = refuse to run on a real-money account. Keep false until proven.
+magic_number = 770012    # tags this bot's trades so it never touches your manual trades
+poll_seconds = 10
+bars_to_load = 9500       # must cover liquidity_lookback
+max_slippage_points = 50 # for gold usually 50 points = $0.50
+server_utc_offset_hours = "auto"  # or a number like 2 if auto-detection is wrong
+
+[backtest]
+starting_balance = 10000
+spread = 0.30            # typical gold spread in $, added on every entry
+contract_size = 100      # 1 lot = 100 oz at most brokers -> $100 per $1 move per lot
+commission_per_lot = 0.0 # round-trip commission per lot, if your broker charges one
