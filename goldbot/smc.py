@@ -148,7 +148,8 @@ def _htf_swings(bars: list[Bar], htf_minutes: int, L: int):
     return highs, lows, group_of
 
 
-def _bullish_signals(bars: list[Bar], cfg: StrategyConfig) -> list[Signal]:
+def _bullish_signals(bars: list[Bar], cfg: StrategyConfig, want_setup: bool = False):
+    """Buy signals. With want_setup=True returns (signals, the setup still in progress at the end)."""
     L = cfg.swing_length
     atr = atr_series(bars, cfg.atr_period)
     two_chart = cfg.htf_minutes > 0
@@ -294,7 +295,7 @@ def _bullish_signals(bars: list[Bar], cfg: StrategyConfig) -> list[Signal]:
             liq_highs = [s for s in liq_highs if now - s.index <= cfg.liquidity_lookback]
             liq_lows = [s for s in liq_lows if now - s.index <= cfg.liquidity_lookback]
 
-    return signals
+    return (signals, setup) if want_setup else signals
 
 
 def _mirror(bars: list[Bar]) -> list[Bar]:
@@ -308,3 +309,41 @@ def find_signals(bars: list[Bar], cfg: StrategyConfig) -> list[Signal]:
                      sweep_extreme=-s.sweep_extreme, fvg_low=-s.fvg_high, fvg_high=-s.fvg_low)
              for s in _bullish_signals(_mirror(bars), cfg)]
     return sorted(buys + sells, key=lambda s: s.index)
+
+
+def pending_setups(bars: list[Bar], cfg: StrategyConfig, bar_minutes: int) -> dict:
+    """Plain-English description of the buy and sell setups still being built on the last candle,
+    as {"BUY": text, "SELL": text} (a side is missing when nothing is in progress)."""
+    from datetime import timedelta
+    out = {}
+    last_t = len(bars) - 1
+
+    def when(index):
+        if index <= last_t:
+            return bars[index].time.strftime("%d %b %H:%M")
+        return (bars[-1].time + timedelta(minutes=bar_minutes * (index - last_t))).strftime("%d %b %H:%M")
+
+    for side, data, sign in (("BUY", bars, 1), ("SELL", _mirror(bars), -1)):
+        _, st = _bullish_signals(data, cfg, want_setup=True)
+        if not st:
+            continue
+        up, down = ("above", "below") if sign == 1 else ("below", "above")
+        px = lambda v: abs(v)
+        swept = f"swept {'sell' if sign == 1 else 'buy'}-side liquidity {px(st['swept_level']):.2f} " \
+                f"(wick {px(st['sweep_extreme']):.2f}) at {when(st['sweep_index'])} UTC"
+        line = st["swept_level"] if cfg.cancel_on == "level" else st["sweep_extreme"]
+        if st["stage"] in ("bos", "bos2"):
+            if st.get("bos_level") is None:
+                out[side] = (f"{swept}. CHoCH done; waiting for a new swing point to form for the BOS "
+                           f"(until {when(st['deadline'])} UTC).")
+            else:
+                out[side] = (f"{swept}. Waiting for a candle to CLOSE {up} {px(st['bos_level']):.2f} "
+                           f"({'CHoCH' if st['structure'] == 'CHoCH' else 'BOS'}) until {when(st['deadline'])} UTC. "
+                           f"Cancelled if a candle closes {down} {px(line):.2f}.")
+        elif st["stage"] == "entry":
+            lo, hi = sorted((px(st["fvg_low"]), px(st["fvg_high"])))
+            out[side] = (f"{swept}. {st['structure']} done. FVG {lo:.2f}-{hi:.2f}. Waiting for price to come "
+                       f"back into the FVG and a {'bullish' if sign == 1 else 'bearish'} candle to close there, "
+                       f"until {when(st['deadline'])} UTC. Cancelled if a candle closes {down} "
+                       f"{px(st['fvg_low']):.2f} or price goes past the sweep wick {px(st['sweep_extreme']):.2f}.")
+    return out

@@ -16,7 +16,7 @@ from pathlib import Path
 from .broker_mt5 import BrokerError, MT5Broker
 from .config import ROOT, load_config, load_env
 from .risk import lot_size
-from .smc import find_signals
+from .smc import find_signals, pending_setups
 
 LOG_DIR = ROOT / "logs"
 STATE_FILE = LOG_DIR / "state.json"
@@ -41,7 +41,7 @@ def load_state() -> dict:
 
 
 def save_state(state: dict) -> None:
-    STATE_FILE.write_text(json.dumps(state, indent=2))
+    STATE_FILE.write_text(json.dumps({k: v for k, v in state.items() if not k.startswith("_")}, indent=2))
 
 
 def main():
@@ -120,6 +120,23 @@ def step(broker, cfg: dict, state: dict, last_bar_time, persist: bool = True):
         state.update(day=today, day_start_balance=acct.balance, trades_today=0)
         if persist:
             save_state(state)
+
+    # Tell the user what the bot is waiting for, whenever that changes.
+    tf_minutes = {"M1": 1, "M5": 5, "M15": 15, "M30": 30, "H1": 60, "H4": 240}.get(mk["timeframe"].upper(), 5)
+    watching = pending_setups(bars, strat, tf_minutes)
+    before = state.get("_watching")
+    if watching != before:
+        before = before or {}
+        for side in ("BUY", "SELL"):
+            if watching.get(side) != before.get(side):
+                if side in watching:
+                    log.info("WATCHING %s: %s", side, watching[side])
+                elif side in before:
+                    log.info("WATCHING %s: setup ended (traded, cancelled or ran out of time).", side)
+        if not watching and not state.get("_watching_said_nothing"):
+            log.info("WATCHING nothing yet: no liquidity sweep in progress.")
+        state["_watching_said_nothing"] = not watching
+        state["_watching"] = watching
 
     signals = [s for s in find_signals(bars, strat) if s.index == len(bars) - 1]
     if not signals:
