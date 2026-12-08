@@ -166,7 +166,8 @@ def step(broker, cfg: dict, state: dict, last_bar_time, persist: bool = True):
         log.info("DRY RUN: would %s %.2f lots at %.2f (SL %.2f, TP %.2f). No order sent.",
                  side, lots, entry, s.sl, s.tp)
     else:
-        res = broker.market_order(symbol, s.direction, lots, s.sl, s.tp, magic, bot["max_slippage_points"])
+        res = broker.market_order(symbol, s.direction, lots, s.sl, s.tp, magic, bot["max_slippage_points"],
+                                  comment=f"gold-smc {mk['timeframe']}")
         log.info("ORDER FILLED: %s %.2f lots at %.2f, ticket %s", side, lots, res.price, res.order)
     state["trades_today"] += 1
     if persist:
