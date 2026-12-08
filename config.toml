@@ -23,7 +23,7 @@ min_rr = 1.0             # skip if TP (previous liquidity) is closer than the SL
 sl_at = "sweep"          # "sweep" = SL beyond the sweep wick (your rule), "fvg" = tighter SL beyond the FVG
 atr_period = 14
 structure = "choch_then_bos"  # your rule: sweep, then CHoCH, then BOS. "either" = one break is enough
-entry = "immediate"      # your rule: enter on the BOS candle. "retest" = wait for price to come back into the FVG
+entry = "retest"         # your rule: enter when price comes back into the FVG. "immediate" = enter on the BOS candle
 cancel_on = "level"      # before CHoCH/BOS, cancel if price closes below: "level" (swept level) or "wick" (sweep low)
 reclaim_bars = 0         # candles allowed to close back above the swept level (0 = same candle)
 
