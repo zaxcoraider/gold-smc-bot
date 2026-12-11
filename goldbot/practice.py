@@ -46,7 +46,7 @@ def main():
     # Show signals, skips and orders even when not verbose.
     class Important(logging.Filter):
         def filter(self, record):
-            return args.verbose or record.msg.startswith(("SIGNAL", "Skipped", "ORDER", "DRY RUN", "WATCHING"))
+            return args.verbose or record.msg.startswith(("SIGNAL", "Skipped", "ORDER", "DRY RUN", "WATCHING", "NEW TRADING DAY", "Trades today"))
     handler.addFilter(Important())
     log.setLevel(logging.INFO)
 

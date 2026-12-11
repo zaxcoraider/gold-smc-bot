@@ -11,6 +11,7 @@ import logging
 import os
 import sys
 import time
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from .broker_mt5 import BrokerError, MT5Broker
@@ -85,6 +86,7 @@ def main():
 
     state = load_state()
     last_bar_time = None
+    errors_in_a_row = 0
     try:
         while True:
             try:
@@ -93,8 +95,20 @@ def main():
                     log.info("Watching. Last closed candle: %s UTC. A status line follows every hour.",
                              new_time.strftime("%Y-%m-%d %H:%M"))
                 last_bar_time = new_time
+                errors_in_a_row = 0
             except BrokerError as e:
+                errors_in_a_row += 1
                 log.error("%s", e)
+                if errors_in_a_row >= 3:  # MT5 probably lost its connection: reconnect instead of waiting forever
+                    log.warning("%d errors in a row: reconnecting to MT5.", errors_in_a_row)
+                    try:
+                        broker.shutdown()
+                        broker.connect()
+                        log.info("Reconnected to MT5.")
+                        errors_in_a_row = 0
+                    except BrokerError as e2:
+                        log.error("Reconnect failed (will try again): %s", e2)
+                        time.sleep(30)
             except Exception:  # never die silently: log the full error and keep going
                 log.exception("Unexpected error (bot keeps running, please send this to Claude)")
             time.sleep(bot["poll_seconds"])
@@ -118,6 +132,8 @@ def step(broker, cfg: dict, state: dict, last_bar_time, persist: bool = True):
     today = broker.now().date().isoformat()
     if state.get("day") != today:
         state.update(day=today, day_start_balance=acct.balance, trades_today=0)
+        log.info("NEW TRADING DAY %s (UTC): trade count reset to 0 of %d. Start balance %.2f.",
+                 today, rk["max_trades_per_day"], acct.balance)
         if persist:
             save_state(state)
 
@@ -154,9 +170,10 @@ def step(broker, cfg: dict, state: dict, last_bar_time, persist: bool = True):
     if broker.positions(symbol, magic):
         return skip("a trade is already open", bars)
     if daily_loss >= rk["max_daily_loss_percent"]:
-        return skip(f"daily loss limit hit ({daily_loss:.1f}%)", bars)
+        return skip(f"daily loss limit hit ({daily_loss:.1f}%). {next_day_text(broker)}", bars)
     if state["trades_today"] >= rk["max_trades_per_day"]:
-        return skip("max trades for today reached", bars)
+        return skip(f"{state['trades_today']} of {rk['max_trades_per_day']} trades used today. "
+                    f"{next_day_text(broker)}", bars)
 
     tick = broker.tick(symbol)
     spread = tick.ask - tick.bid
@@ -187,9 +204,17 @@ def step(broker, cfg: dict, state: dict, last_bar_time, persist: bool = True):
                                   comment=f"gold-smc {mk['timeframe']}")
         log.info("ORDER FILLED: %s %.2f lots at %.2f, ticket %s", side, lots, res.price, res.order)
     state["trades_today"] += 1
+    log.info("Trades today: %d of %d.", state["trades_today"], rk["max_trades_per_day"])
     if persist:
         save_state(state)
     return bars[-1].time
+
+
+def next_day_text(broker) -> str:
+    now = broker.now()
+    midnight = datetime(now.year, now.month, now.day, tzinfo=now.tzinfo) + timedelta(days=1)
+    hours = (midnight - now).total_seconds() / 3600
+    return f"Trading starts again at 00:00 UTC (in {hours:.1f} h). The bot keeps running."
 
 
 def skip(reason: str, bars):
