@@ -63,7 +63,14 @@ class MT5Broker:
         """MT5 bar times are in the broker's server time zone. Work out the gap to UTC."""
         if self.utc_offset_override is not None:
             return int(self.utc_offset_override * 3600)
-        return round((self.tick(symbol).time - time.time()) / 3600) * 3600
+        # The last tick's time minus now = the offset minus the tick's age. When the market is quiet or
+        # closed the tick can be old, so only trust a fresh tick (within 2 minutes of a whole hour) and
+        # otherwise keep the last good answer.
+        diff = self.tick(symbol).time - time.time()
+        hours = round(diff / 3600)
+        if abs(diff - hours * 3600) <= 120 or getattr(self, "_offset_cache", None) is None:
+            self._offset_cache = hours * 3600
+        return self._offset_cache
 
     @staticmethod
     def _timeframe(timeframe: str):
