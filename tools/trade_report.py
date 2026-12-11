@@ -80,6 +80,8 @@ for pos_id, ds in by_pos.items():
 
 since = now - timedelta(days=args.days)
 rows = sorted((r for r in rows if r["close"] >= since), key=lambda r: r["open"])
+others = [r for r in rows if r["bot"].startswith("other")]  # trades by hand or by other programs
+rows = [r for r in rows if not r["bot"].startswith("other")]
 
 lines = [f"Gold bot trades, last {args.days} days | account {acct.login} "
          f"{'DEMO' if broker.is_demo() else 'REAL'} | balance {acct.balance:.2f} {acct.currency} | "
@@ -96,8 +98,11 @@ for bot in sorted({r["bot"] for r in rows}):
     rs = [r for r in rows if r["bot"] == bot]
     wins = sum(r["pnl"] > 0 for r in rs)
     lines.append(f"{bot:4}: {len(rs)} trades, {wins} won, {len(rs) - wins} lost, net {sum(r['pnl'] for r in rs):+.2f}")
+if others:
+    lines.append(f"Not from this bot (by hand or another program): {len(others)} trades, "
+                 f"net {sum(r['pnl'] for r in others):+.2f}, last one closed {max(r['close'] for r in others):%Y-%m-%d %H:%M} UTC")
 if not rows:
-    lines.append("No closed trades found in this period.")
+    lines.append("No closed bot trades found in this period.")
 if still_open:
     lines.append(f"Still open right now: {still_open} trade(s).")
 
