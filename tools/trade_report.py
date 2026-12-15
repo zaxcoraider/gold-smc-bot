@@ -1,4 +1,4 @@
-"""Lists the bot's closed trades from MT5 so you can paste them to Claude (Windows only).
+"""Lists the bot's closed trades from MT5, plus who made any other trades, to paste to Claude (Windows only).
 
     python tools/trade_report.py            # last 14 days
     python tools/trade_report.py --days 30
@@ -47,14 +47,24 @@ REASON = {getattr(mt5, "DEAL_REASON_SL", 4): "SL", getattr(mt5, "DEAL_REASON_TP"
           getattr(mt5, "DEAL_REASON_EXPERT", 3): "closed by bot"}
 
 
+# Where a trade was OPENED from (reason of the entry deal).
+SOURCE = {getattr(mt5, "DEAL_REASON_CLIENT", 0): "MT5 desktop (by hand)",
+          getattr(mt5, "DEAL_REASON_MOBILE", 1): "MT5 phone app",
+          getattr(mt5, "DEAL_REASON_WEB", 2): "MT5 web terminal",
+          getattr(mt5, "DEAL_REASON_EXPERT", 3): "a program (EA or script)"}
+
+
 def utc(server_ts):
     return datetime.fromtimestamp(int(server_ts) - offset, tz=timezone.utc)
 
 
 by_pos = defaultdict(list)
+cash = []  # deposits, withdrawals, credits (demo top-ups)
 for d in deals:
-    if d.symbol == symbol and d.position_id:
-        by_pos[d.position_id].append(d)
+    if d.position_id and d.symbol:
+        by_pos[d.position_id].append(d)  # every symbol, so trades by others on other symbols show up too
+    elif d.type not in (mt5.DEAL_TYPE_BUY, mt5.DEAL_TYPE_SELL):
+        cash.append(d)
 
 rows, still_open = [], 0
 for pos_id, ds in by_pos.items():
@@ -73,7 +83,11 @@ for pos_id, ds in by_pos.items():
     pnl = sum(d.profit + d.commission + d.swap + getattr(d, "fee", 0.0) for d in ds)
     comment = (d_in.comment or "")
     bot = "TEST" if "TEST" in comment.upper() else BOTS.get(d_in.magic, f"other (magic {d_in.magic})")
-    rows.append(dict(open=utc(d_in.time), close=utc(d_out.time), bot=bot,
+    if d_in.magic in BOTS or bot == "TEST":
+        if d_in.symbol != symbol:
+            continue
+    rows.append(dict(open=utc(d_in.time), close=utc(d_out.time), bot=bot, symbol=d_in.symbol,
+                     magic=d_in.magic, comment=comment, src=SOURCE.get(d_in.reason, f"reason {d_in.reason}"),
                      side="BUY" if d_in.type == mt5.DEAL_TYPE_BUY else "SELL", lots=d_in.volume,
                      entry=d_in.price, sl=sl, tp=tp, exit=d_out.price,
                      how=REASON.get(d_out.reason, f"reason {d_out.reason}"), pnl=pnl))
@@ -101,6 +115,37 @@ for bot in sorted({r["bot"] for r in rows}):
 if others:
     lines.append(f"Not from this bot (by hand or another program): {len(others)} trades, "
                  f"net {sum(r['pnl'] for r in others):+.2f}, last one closed {max(r['close'] for r in others):%Y-%m-%d %H:%M} UTC")
+    lines += ["", "=== WHO MADE THE OTHER TRADES (all symbols) ==="]
+    groups = defaultdict(list)
+    for r in others:
+        groups[(r["src"], r["magic"], r["symbol"], r["comment"])].append(r)
+    for (src, magic, sym, com), rs in sorted(groups.items(), key=lambda kv: -len(kv[1])):
+        wins = sum(r["pnl"] > 0 for r in rs)
+        hold = sorted((r["close"] - r["open"]).total_seconds() for r in rs)[len(rs) // 2]
+        lots = sorted(r["lots"] for r in rs)
+        lines.append(f"- opened from: {src} | magic {magic} | {sym} | comment '{com}'")
+        lines.append(f"    {len(rs)} trades, {wins} won, {len(rs) - wins} lost, net {sum(r['pnl'] for r in rs):+.2f}")
+        lines.append(f"    first opened {min(r['open'] for r in rs):%Y-%m-%d %H:%M}, last closed "
+                     f"{max(r['close'] for r in rs):%Y-%m-%d %H:%M} UTC | lots {lots[0]:.2f}-{lots[-1]:.2f} | "
+                     f"typical hold {hold / 60:.1f} min")
+    per_day = defaultdict(lambda: [0, 0.0])
+    for r in others:
+        per_day[f"{r['open']:%Y-%m-%d}"][0] += 1
+        per_day[f"{r['open']:%Y-%m-%d}"][1] += r["pnl"]
+    lines.append("  Other trades per day (UTC): " + ", ".join(f"{d}: {n} ({p:+.0f})" for d, (n, p) in sorted(per_day.items())))
+    hours = defaultdict(int)
+    for r in others:
+        hours[r["open"].hour] += 1
+    lines.append("  Opened by hour (UTC): " + ", ".join(f"{h:02d}h:{n}" for h, n in sorted(hours.items())))
+    lines.append("  Last 5 other trades:")
+    for r in sorted(others, key=lambda r: r["close"])[-5:]:
+        lines.append(f"    {r['open']:%m-%d %H:%M:%S} -> {r['close']:%H:%M:%S}  {r['symbol']} {r['side']} {r['lots']:.2f}  "
+                     f"{r['pnl']:+.2f}  ({r['src']}, magic {r['magic']})")
+cash = [d for d in cash if utc(d.time) >= since]
+if cash:
+    lines += ["", "Money in/out (deposits, withdrawals, demo top-ups):"]
+    for d in sorted(cash, key=lambda d: d.time):
+        lines.append(f"    {utc(d.time):%Y-%m-%d %H:%M}  {d.profit:+.2f}  '{d.comment}'")
 if not rows:
     lines.append("No closed bot trades found in this period.")
 if still_open:
